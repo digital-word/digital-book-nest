@@ -5,9 +5,12 @@ import {
   Post,
   Put,
   Delete,
+  Param,
+  ParseUUIDPipe,
   Query,
   HttpCode,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -27,6 +30,7 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 @ApiTags('notes')
 @Controller('notes')
 export class NotesController {
+  private readonly logger = new Logger(NotesController.name);
   constructor(private readonly notesService: NotesService) {}
 
   /**
@@ -42,6 +46,7 @@ export class NotesController {
   async findPage(
     @Query() query: ListQueryDto,
   ): Promise<ListResponse<NoteItem>> {
+    this.logger.debug(`findPage called: ${JSON.stringify(query)}`);
     const { data, total } = await this.notesService.findPage(query);
 
     return new ListResponse(
@@ -97,12 +102,20 @@ export class NotesController {
     summary: 'Get note by ID',
     description: 'Retrieve a single note by its ID',
   })
-  @ApiParam({ name: 'id', description: 'Note ID' })
+  @ApiParam({ name: 'id', description: 'Note ID (UUID)' })
   @ApiResponse({ status: 200, description: 'Note retrieved successfully' })
-  @ApiResponse({ status: 404, description: 'Note not found' })
-  findOne(): Promise<SingleResponse<NoteDetail>> {
-    // TODO
-    return Promise.reject(new Error('Not implemented'));
+  @ApiResponse({ status: 400, description: 'Invalid note ID' })
+  @ApiResponse({
+    status: 404,
+    description: 'Note not found or not visible to the current user',
+  })
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: DecodedIdToken,
+  ): Promise<SingleResponse<NoteDetail>> {
+    this.logger.debug(`findOne called: id=${id}`);
+    const note = await this.notesService.findOne(id, user.uid);
+    return new SingleResponse(note, 'Note retrieved successfully');
   }
 
   /**
@@ -120,6 +133,7 @@ export class NotesController {
     @Body() dto: CreateNoteDto,
     @CurrentUser() user: DecodedIdToken,
   ): Promise<SingleResponse<string>> {
+    this.logger.debug(`create called: title="${dto.title}"`);
     const message = await this.notesService.noteInsert(dto, user.uid);
     return new SingleResponse(message, 'Note created successfully');
   }

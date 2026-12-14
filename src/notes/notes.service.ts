@@ -1,11 +1,19 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { NoteItem, Content } from './interfaces/note.interface';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  NoteDetail,
+  NoteItem,
+  NotePermission,
+  Content,
+} from './interfaces/note.interface';
 import {
   listNotesByUpdatedAt,
   listNotesByCreatedAt,
   listNotesByTitle,
   countNotes,
   createNote,
+  noteDetail,
+  type NoteDetailData,
+  UUIDString,
 } from '@dataconnect/admin-generated';
 import { ListQueryDto, OrderBy } from '../common/dto/list-query.dto';
 import { CreateNoteDto } from './dto/create-note.dto';
@@ -13,6 +21,7 @@ import {
   toDataConnectNoteStatus,
   toDataConnectNotePermission,
   toDomainNoteItem,
+  toDomainNoteDetail,
 } from './notes.mapper';
 
 /**
@@ -115,10 +124,56 @@ export class NotesService {
   }
 
   /**
-   * Get a single note by ID
+   * Get a single (non-deleted) note by ID, including its full content.
+   *
+   * Only notes visible to the caller are returned (see `isVisibleTo`). A note
+   * that exists but isn't visible is reported as 404 rather than 403 so its
+   * existence isn't leaked.
+   *
+   * @param id      Note UUID
+   * @param userUID Authenticated user's UID (the viewer)
+   * @throws NotFoundException if no active note matches, or it isn't visible
    */
-  async findOne() {
-    // TODO
+  async findOne(id: UUIDString, userUID: string): Promise<NoteDetail> {
+    this.logger.debug(`findOne called: id=${id} user=${userUID}`);
+    let note: NoteDetailData['notes'][number] | undefined;
+    try {
+      const result = await noteDetail({ id });
+      note = result.data.notes[0];
+    } catch (error) {
+      this.logger.error('findOne failed', error);
+      throw error;
+    }
+
+    if (!note) {
+      this.logger.warn(`findOne: note id=${id} not found`);
+      throw new NotFoundException(`Note with id "${id}" not found`);
+    }
+
+    const detail = toDomainNoteDetail(note);
+    if (!this.isVisibleTo(detail, userUID)) {
+      this.logger.warn(`findOne: note id=${id} not visible to user=${userUID}`);
+      throw new NotFoundException(`Note with id "${id}" not found`);
+    }
+
+    this.logger.log(`findOne result: id=${detail.id}`);
+    return detail;
+  }
+
+  /**
+   * Visibility rule for reading a note: the owner can always see it, anyone
+   * can see a `public` note. `shared` notes will additionally require a
+   * per-user share check once sharing is implemented.
+   */
+  private isVisibleTo(note: NoteDetail, userUID: string): boolean {
+    if (note.userUID === userUID) {
+      return true;
+    }
+    if (note.permissions === NotePermission.PUBLIC) {
+      return true;
+    }
+    // TODO(sharing): NotePermission.SHARED -> check if `userUID` is a share recipient
+    return false;
   }
 
   /**

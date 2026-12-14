@@ -57,7 +57,7 @@ query ListNotesByTitle($limit: Int, $offset: Int, $order: OrderDirection)
   }
 }
 
-query NoteDetail($id: UUID) @auth(level: NO_ACCESS) {
+query NoteDetail($id: UUID!) @auth(level: NO_ACCESS) {
   notes(where: { id: { eq: $id }, isDeleted: { eq: false } }) {
     id
     title
@@ -67,8 +67,11 @@ query NoteDetail($id: UUID) @auth(level: NO_ACCESS) {
     status
     permissions
     version
+    userUID
+    isDeleted
     createdAt
     updatedAt
+    deletedAt
     tags: tags_via_NoteTag {
       name
     }

@@ -1,15 +1,19 @@
 import {
   ListNotesByUpdatedAtData,
+  NoteDetailData,
   NoteStatus as DataConnectNoteStatus,
   NotePermission as DataConnectNotePermission,
 } from '@dataconnect/admin-generated';
 import {
+  Content,
+  NoteDetail,
   NoteItem,
   NoteStatus,
   NotePermission,
 } from './interfaces/note.interface';
 
 type DataConnectNoteListItem = ListNotesByUpdatedAtData['notes'][number];
+type DataConnectNoteDetail = NoteDetailData['notes'][number];
 
 /**
  * Generated and domain enums share the same string values but are distinct
@@ -40,6 +44,19 @@ export function toDomainNoteItem(dc: DataConnectNoteListItem): NoteItem {
     updatedAt: dc.updatedAt ? new Date(dc.updatedAt) : undefined,
     tags: dc.tags,
     categories: dc.categories,
+  };
+}
+
+export function toDomainNoteDetail(dc: DataConnectNoteDetail): NoteDetail {
+  return {
+    ...toDomainNoteItem(dc),
+    // `content` is a Data Connect `Any` column, typed as `unknown` by the SDK
+    content: (dc.content as Content | null) ?? undefined,
+    searchableText: dc.searchableText ?? undefined,
+    userUID: dc.userUID,
+    isDeleted: dc.isDeleted,
+    deletedAt: dc.deletedAt ? new Date(dc.deletedAt) : undefined,
+    version: dc.version ?? undefined,
   };
 }
 
