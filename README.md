@@ -75,11 +75,16 @@ This project uses [Volta](https://volta.sh/) to automatically manage the correct
 # Install Volta
 $ curl https://get.volta.sh | bash
 
-# Install GCloud CLI
+# Install GCloud CLI (deprecated)
 # Please check: https://docs.cloud.google.com/sdk/docs/install-sdk#deb
 
 # Install Firebase CLI globally
-$ npm install -g firebase-tools
+$ npm install -g firebase-tools (deprecated)
+
+# Start Postgres, create & apply the initial SQL migration, and start the API
+$ sudo docker compose up -d postgres
+$ sudo npx prisma migrate dev --name init
+$ sudo docker compose up --build
 ```
 
 </details>
@@ -91,11 +96,11 @@ $ npm install -g firebase-tools
 # Install Volta
 > winget install Volta.Volta
 
-# Install GCloud CLI
-# Please check: https://docs.cloud.google.com/sdk/docs/install-sdk#windows
+# Install GCloud CLI (deprecated)
+# Please check: https://docs.cloud.google.com/sdk/docs/install-sdk#windows (deprecated)
 
 # Install Firebase CLI globally
-> npm install -g firebase-tools
+> npm install -g firebase-tools (deprecated)
 ```
 
 </details>
