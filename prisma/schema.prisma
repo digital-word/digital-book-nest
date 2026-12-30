@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum NotePermission {
+  private
+  shared
+  public
+}
+
+enum NoteStatus {
+  draft
+  published
+  archived
+}
+
+model Note {
+  id             String         @id @default(uuid()) @db.Uuid
+  title          String
+  content        Json?
+  searchableText String?
+  userUID        String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime?      @updatedAt
+  deletedAt      DateTime?
+  isFavorite     Boolean        @default(false)
+  status         NoteStatus     @default(draft)
+  isDeleted      Boolean        @default(false)
+  permissions    NotePermission @default(private)
+  version        Int?           @default(1)
+
+  revisions      NoteRevision[]
+  noteTags       NoteTag[]
+  noteCategories NoteCategory[]
+
+  @@index([userUID])
+  @@index([isDeleted])
+}
+
+model NoteRevision {
+  id             String   @id @default(uuid()) @db.Uuid
+  noteId         String   @db.Uuid
+  version        Int
+  title          String
+  content        Json?
+  searchableText String?
+  savedAt        DateTime @default(now())
+
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@index([noteId])
+}
+
+model Tag {
+  id       String    @id @default(uuid()) @db.Uuid
+  name     String    @unique
+  noteTags NoteTag[]
+}
+
+model NoteTag {
+  noteId String @db.Uuid
+  tagId  String @db.Uuid
+
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, tagId])
+}
+
+model Category {
+  id             String         @id @default(uuid()) @db.Uuid
+  name           String         @unique
+  noteCategories NoteCategory[]
+}
+
+model NoteCategory {
+  noteId     String @db.Uuid
+  categoryId String @db.Uuid
+
+  note     Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, categoryId])
+}

@@ -8,7 +8,11 @@ import {
   IsEnum,
   IsBoolean,
 } from 'class-validator';
-import { OrderDirection } from '@dataconnect/admin-generated';
+
+export enum OrderDirection {
+  ASC = 'ASC',
+  DESC = 'DESC',
+}
 
 export enum OrderBy {
   TITLE = 'title',

@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   NoteDetail,
   NoteItem,
@@ -6,42 +7,38 @@ import {
   Content,
 } from './interfaces/note.interface';
 import {
-  listNotesByUpdatedAt,
-  listNotesByCreatedAt,
-  listNotesByTitle,
-  countNotes,
-  createNote,
-  noteDetail,
-  type NoteDetailData,
-  UUIDString,
-} from '@dataconnect/admin-generated';
-import { ListQueryDto, OrderBy } from '../common/dto/list-query.dto';
+  ListQueryDto,
+  OrderBy,
+  OrderDirection,
+} from '../common/dto/list-query.dto';
 import { CreateNoteDto } from './dto/create-note.dto';
+import { PrismaService } from '../prisma/prisma.service';
 import {
-  toDataConnectNoteStatus,
-  toDataConnectNotePermission,
+  NOTE_DETAIL_INCLUDE,
+  NOTE_LIST_SELECT,
+  PrismaNoteDetail,
+  toPrismaNoteStatus,
+  toPrismaNotePermission,
   toDomainNoteItem,
   toDomainNoteDetail,
 } from './notes.mapper';
 
-/**
- * Data Connect generates one query per sort key (GraphQL can't parameterize
- * *which* field orderBy sorts on), so each `OrderBy` member maps to its own
- * generated query function, sharing the same field selection via a fragment.
- * Keying by `OrderBy` (rather than raw strings) makes this exhaustive: TS
- * errors if a new enum member is added without a matching entry here.
- */
-type NoteListQueryFn = typeof listNotesByUpdatedAt;
-const NOTE_SORT_QUERIES: Record<OrderBy, NoteListQueryFn> = {
-  [OrderBy.UPDATED_AT]: listNotesByUpdatedAt,
-  [OrderBy.CREATED_AT]: listNotesByCreatedAt,
-  [OrderBy.TITLE]: listNotesByTitle,
+const NOTE_SORT_ORDER: Record<
+  OrderBy,
+  (order: Prisma.SortOrder) => Prisma.NoteOrderByWithRelationInput
+> = {
+  [OrderBy.UPDATED_AT]: (order) => ({ updatedAt: order }),
+  [OrderBy.CREATED_AT]: (order) => ({ createdAt: order }),
+  [OrderBy.TITLE]: (order) => ({ title: order }),
 };
 const DEFAULT_SORT_KEY = OrderBy.CREATED_AT;
 
 @Injectable()
 export class NotesService {
   private readonly logger = new Logger(NotesService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
+
   /**
    * Extract plain text from content for search optimization
    */
@@ -64,11 +61,7 @@ export class NotesService {
   /**
    * Get a single page of notes using server-side pagination.
    *
-   * Delegates offset/limit directly to Firebase DataConnect, so only the
-   * requested page is transferred — no in-memory slicing needed.
-   *
-   * @param page  1-based page number requested by the caller
-   * @param limit Maximum number of notes per page
+   * @param query Pagination, sorting, and filtering options
    */
   async findPage(
     query: ListQueryDto,
@@ -76,17 +69,22 @@ export class NotesService {
     this.logger.debug(`findPage called: ${JSON.stringify(query)}`);
     const offset = query.page * query.limit;
     const sortKey = query.sortBy ?? DEFAULT_SORT_KEY;
+    const order: Prisma.SortOrder =
+      query.sortOrder === OrderDirection.DESC ? 'desc' : 'asc';
+    const where: Prisma.NoteWhereInput = { isDeleted: false };
+
     try {
-      const [pageResult, countResult] = await Promise.all([
-        NOTE_SORT_QUERIES[sortKey]({
-          limit: query.limit,
-          offset,
-          order: query.sortOrder,
+      const [rows, total] = await this.prisma.$transaction([
+        this.prisma.note.findMany({
+          where,
+          skip: offset,
+          take: query.limit,
+          orderBy: NOTE_SORT_ORDER[sortKey](order),
+          select: NOTE_LIST_SELECT,
         }),
-        countNotes(),
+        this.prisma.note.count({ where }),
       ]);
-      const data = pageResult.data.notes.map((note) => toDomainNoteItem(note));
-      const total = countResult.data.notes[0]._count;
+      const data = rows.map((note) => toDomainNoteItem(note));
 
       this.logger.log(`findPage result: total=${total}`);
       return { data, total };
@@ -104,19 +102,51 @@ export class NotesService {
    */
   async noteInsert(dto: CreateNoteDto, userUID: string): Promise<string> {
     this.logger.debug(`noteInsert called: ${JSON.stringify(dto)}`);
+    const uniqueTags = dto.tags ? [...new Set(dto.tags)] : [];
+    const uniqueCategories = dto.categories ? [...new Set(dto.categories)] : [];
+
     try {
-      const result = await createNote({
-        title: dto.title,
-        content: dto.content,
-        userUID,
-        isFavorite: dto.isFavorite,
-        status: toDataConnectNoteStatus(dto.status),
-        permissions: toDataConnectNotePermission(dto.permissions),
+      const created = await this.prisma.note.create({
+        data: {
+          title: dto.title,
+          content: dto.content as unknown as Prisma.InputJsonValue | undefined,
+          searchableText: dto.content
+            ? this.extractSearchableText(dto.content)
+            : undefined,
+          userUID,
+          isFavorite: dto.isFavorite,
+          status: toPrismaNoteStatus(dto.status),
+          permissions: toPrismaNotePermission(dto.permissions),
+          ...(uniqueTags.length > 0 && {
+            noteTags: {
+              create: uniqueTags.map((name) => ({
+                tag: {
+                  connectOrCreate: {
+                    where: { name },
+                    create: { name },
+                  },
+                },
+              })),
+            },
+          }),
+          ...(uniqueCategories.length > 0 && {
+            noteCategories: {
+              create: uniqueCategories.map((name) => ({
+                category: {
+                  connectOrCreate: {
+                    where: { name },
+                    create: { name },
+                  },
+                },
+              })),
+            },
+          }),
+        },
+        select: { id: true, title: true },
       });
 
-      const id = result.data.note_insert.id;
-      this.logger.log(`noteInsert result: id=${id}`);
-      return `Note "${dto.title}" was created successfully`;
+      this.logger.log(`noteInsert result: id=${created.id}`);
+      return `Note "${created.title}" was created successfully`;
     } catch (error) {
       this.logger.error('noteInsert failed', error);
       throw error;
@@ -134,12 +164,14 @@ export class NotesService {
    * @param userUID Authenticated user's UID (the viewer)
    * @throws NotFoundException if no active note matches, or it isn't visible
    */
-  async findOne(id: UUIDString, userUID: string): Promise<NoteDetail> {
+  async findOne(id: string, userUID: string): Promise<NoteDetail> {
     this.logger.debug(`findOne called: id=${id} user=${userUID}`);
-    let note: NoteDetailData['notes'][number] | undefined;
+    let note: PrismaNoteDetail | null;
     try {
-      const result = await noteDetail({ id });
-      note = result.data.notes[0];
+      note = await this.prisma.note.findFirst({
+        where: { id, isDeleted: false },
+        include: NOTE_DETAIL_INCLUDE,
+      });
     } catch (error) {
       this.logger.error('findOne failed', error);
       throw error;

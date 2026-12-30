@@ -1,9 +1,8 @@
 import {
-  ListNotesByUpdatedAtData,
-  NoteDetailData,
-  NoteStatus as DataConnectNoteStatus,
-  NotePermission as DataConnectNotePermission,
-} from '@dataconnect/admin-generated';
+  Prisma,
+  NoteStatus as PrismaNoteStatus,
+  NotePermission as PrismaNotePermission,
+} from '@prisma/client';
 import {
   Content,
   NoteDetail,
@@ -12,65 +11,92 @@ import {
   NotePermission,
 } from './interfaces/note.interface';
 
-type DataConnectNoteListItem = ListNotesByUpdatedAtData['notes'][number];
-type DataConnectNoteDetail = NoteDetailData['notes'][number];
+export const NOTE_LIST_SELECT = {
+  id: true,
+  title: true,
+  isFavorite: true,
+  status: true,
+  permissions: true,
+  version: true,
+  createdAt: true,
+  updatedAt: true,
+  noteTags: {
+    select: {
+      tag: { select: { name: true } },
+    },
+  },
+  noteCategories: {
+    select: {
+      category: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.NoteSelect;
 
-/**
- * Generated and domain enums share the same string values but are distinct
- * nominal types, so a plain `as` cast is rejected by the compiler. Validating
- * against `keyof typeof` (instead of `as unknown as`) fails loudly if the two
- * enums ever drift apart.
- */
-export function toDomainNoteStatus(status: DataConnectNoteStatus): NoteStatus {
+export const NOTE_DETAIL_INCLUDE = {
+  noteTags: {
+    select: {
+      tag: { select: { name: true } },
+    },
+  },
+  noteCategories: {
+    select: {
+      category: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.NoteInclude;
+
+export type PrismaNoteListItem = Prisma.NoteGetPayload<{
+  select: typeof NOTE_LIST_SELECT;
+}>;
+
+export type PrismaNoteDetail = Prisma.NoteGetPayload<{
+  include: typeof NOTE_DETAIL_INCLUDE;
+}>;
+
+export function toDomainNoteStatus(status: PrismaNoteStatus): NoteStatus {
   return NoteStatus[status.toUpperCase() as keyof typeof NoteStatus];
 }
 
 export function toDomainNotePermission(
-  permission: DataConnectNotePermission,
+  permission: PrismaNotePermission,
 ): NotePermission {
   return NotePermission[
     permission.toUpperCase() as keyof typeof NotePermission
   ];
 }
 
-export function toDomainNoteItem(dc: DataConnectNoteListItem): NoteItem {
+export function toDomainNoteItem(row: PrismaNoteListItem): NoteItem {
   return {
-    id: dc.id,
-    title: dc.title,
-    isFavorite: dc.isFavorite,
-    status: toDomainNoteStatus(dc.status),
-    permissions: toDomainNotePermission(dc.permissions),
-    createdAt: new Date(dc.createdAt),
-    updatedAt: dc.updatedAt ? new Date(dc.updatedAt) : undefined,
-    tags: dc.tags,
-    categories: dc.categories,
+    id: row.id,
+    title: row.title,
+    isFavorite: row.isFavorite,
+    status: toDomainNoteStatus(row.status),
+    permissions: toDomainNotePermission(row.permissions),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt ?? undefined,
+    tags: row.noteTags.map((nt) => ({ name: nt.tag.name })),
+    categories: row.noteCategories.map((nc) => ({ name: nc.category.name })),
   };
 }
 
-export function toDomainNoteDetail(dc: DataConnectNoteDetail): NoteDetail {
+export function toDomainNoteDetail(row: PrismaNoteDetail): NoteDetail {
   return {
-    ...toDomainNoteItem(dc),
-    // `content` is a Data Connect `Any` column, typed as `unknown` by the SDK
-    content: (dc.content as Content | null) ?? undefined,
-    searchableText: dc.searchableText ?? undefined,
-    userUID: dc.userUID,
-    isDeleted: dc.isDeleted,
-    deletedAt: dc.deletedAt ? new Date(dc.deletedAt) : undefined,
-    version: dc.version ?? undefined,
+    ...toDomainNoteItem(row),
+    content: (row.content as Content | null) ?? undefined,
+    searchableText: row.searchableText ?? undefined,
+    userUID: row.userUID,
+    isDeleted: row.isDeleted,
+    deletedAt: row.deletedAt ?? undefined,
+    version: row.version ?? undefined,
   };
 }
 
-export function toDataConnectNoteStatus(
-  status: NoteStatus,
-): DataConnectNoteStatus {
-  // domain enum values already match DataConnect's (lowercase) keys, e.g. 'draft' -> draft
-  return DataConnectNoteStatus[status as keyof typeof DataConnectNoteStatus];
+export function toPrismaNoteStatus(status: NoteStatus): PrismaNoteStatus {
+  return PrismaNoteStatus[status as keyof typeof PrismaNoteStatus];
 }
 
-export function toDataConnectNotePermission(
+export function toPrismaNotePermission(
   permission: NotePermission,
-): DataConnectNotePermission {
-  return DataConnectNotePermission[
-    permission as keyof typeof DataConnectNotePermission
-  ];
+): PrismaNotePermission {
+  return PrismaNotePermission[permission as keyof typeof PrismaNotePermission];
 }
