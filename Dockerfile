@@ -4,11 +4,15 @@ FROM node:${NODE_VERSION}-slim AS build
 
 WORKDIR /app
 
-# Copy manifests (and local Data Connect SDK while still in package.json) first for layer caching
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+
 COPY package*.json ./
-COPY dataconnect/src ./dataconnect/src
+COPY prisma ./prisma
 
 RUN npm ci
+
+RUN npx prisma generate
 
 COPY . .
 
@@ -21,9 +25,12 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build --chown=node:node /app/package*.json ./
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/dataconnect/src ./dataconnect/src
+COPY --from=build --chown=node:node /app/prisma ./prisma
 COPY --from=build --chown=node:node /app/dist ./dist
 
 USER node

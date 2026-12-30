@@ -60,6 +60,6 @@ compose.yaml
 README.md
 LICENSE
 
-# Firebase (keep /dataconnect/src/ until @dataconnect/admin-generated is removed from package.json)
-/dataconnect/.dataconnect/
+# Firebase (Data Connect replaced by Prisma)
+/dataconnect/
 /.firebase/
